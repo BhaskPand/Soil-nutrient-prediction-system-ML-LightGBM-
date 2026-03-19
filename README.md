@@ -188,9 +188,3 @@ Applied in this fixed order:
 3. **StandardScaler** — zero mean, unit variance per feature
 
 No PCA. All 21 spectral bands are used directly.
-
----
-
-## Milestone 2 (Not Yet Built)
-
-Milestone 2 will cover Raspberry Pi deployment: model selection for ARM, memory optimisation for 12 simultaneous models, and on-device prediction. Will be built after Milestone 1 is confirmed working with real data.
