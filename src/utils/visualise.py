@@ -267,7 +267,7 @@ def save_all_figures(
 
     # Per-nutrient
     for nutrient, result in results.items():
-        y_test = y_test_dict[nutrient]
+        y_test = result.get("y_test_clean", y_test_dict[nutrient])
         y_pred = result["y_pred_test"]
 
         plot_model_comparison(nutrient, result["leaderboard"], figures_dir)

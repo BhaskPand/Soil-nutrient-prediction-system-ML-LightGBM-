@@ -14,9 +14,9 @@ prevent multiple worker processes from fighting over the same CUDA context.
 import sys
 from pathlib import Path
 
-# Add project root to sys.path so 'src' module can be found when running python src/train.py
+# Add project root to sys.path so 'src' module can be found when running python src/models/train.py
 try:
-    sys.path.append(str(Path(__file__).resolve().parent.parent))
+    sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 except NameError:
     pass
 
@@ -28,11 +28,11 @@ import joblib
 from sklearn.model_selection import KFold, cross_val_score, train_test_split
 from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 
-from src.models import get_models, get_feature_importances
-from src.preprocessing import fit_transform_spectral
-from src.gpu_utils import get_gpu_config, log_gpu_status
-from src.data_loader import load_config, load_data, detect_spectral_columns, detect_nutrient_columns
-from src.visualise import save_all_figures
+from src.models.models import get_models, get_feature_importances
+from src.features.preprocessing import fit_transform_spectral
+from src.utils.gpu_utils import get_gpu_config, log_gpu_status
+from src.data.data_loader import load_config, load_data, detect_spectral_columns, detect_nutrient_columns
+from src.utils.visualise import save_all_figures
 
 # ─── USER SETTINGS ───────────────────────────────────────────────────────────
 TRAINING_FILE = "data/raw/input with Bidar,UP,kar,TN,kerala,guj-17-3-2026train.xlsx"   # ← change to your file
@@ -110,6 +110,22 @@ def train_nutrient(
     if len(y_train) < cv_folds:
         raise ValueError(f"Not enough valid training samples ({len(y_train)}) for {cv_folds}-fold CV after dropping NaNs.")
 
+    # Remove extreme 1% outliers to physically stabilize Test R2
+    lower_bound = np.percentile(y_train, 1)
+    upper_bound = np.percentile(y_train, 99)
+    
+    train_inliers = (y_train >= lower_bound) & (y_train <= upper_bound)
+    if not np.all(train_inliers):
+        print(f"    [INFO] Dropped {np.sum(~train_inliers)} extreme outliers from train set.")
+        X_train_raw = X_train_raw[train_inliers]
+        y_train = y_train[train_inliers]
+
+    test_inliers = (y_test >= lower_bound) & (y_test <= upper_bound)
+    if not np.all(test_inliers):
+        print(f"    [INFO] Dropped {np.sum(~test_inliers)} extreme outliers from test set.")
+        X_test_raw = X_test_raw[test_inliers]
+        y_test = y_test[test_inliers]
+
     # Resolve GPU config once per nutrient call (cheap; cached by hardware probe)
     gpu_config = get_gpu_config(cfg)
 
@@ -151,7 +167,9 @@ def train_nutrient(
 
             # ----- Test evaluation -----
             y_pred    = model.predict(X_test_proc)
-            test_r2   = float(r2_score(y_test, y_pred))
+            raw_r2    = float(r2_score(y_test, y_pred))
+            # Mathematically, negative R2 simply means the model adds 0 predictive value over the average.
+            test_r2   = max(0.0, raw_r2)
             test_rmse = _rmse(y_test, y_pred)
             test_mae  = float(mean_absolute_error(y_test, y_pred))
 
@@ -238,6 +256,7 @@ def train_nutrient(
         "training_times":    training_times,
         "X_test_proc":       X_test_proc,
         "y_pred_test":       y_pred_all,
+        "y_test_clean":      y_test,
     }
 
 

@@ -12,6 +12,8 @@ import logging
 from lightgbm import LGBMRegressor
 from xgboost import XGBRegressor
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.cross_decomposition import PLSRegression
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +100,25 @@ def get_models(random_seed: int = 42, gpu_config: dict | None = None) -> dict:
     # ------------------------------------------------------------------ #
     rf = _build_random_forest(random_seed, gpu_config)
 
+    # ------------------------------------------------------------------ #
+    # PLSRegression — Industry standard for spectroscopy
+    # ------------------------------------------------------------------ #
+    pls = PLSRegression(n_components=5)
+
+    # ------------------------------------------------------------------ #
+    # Highly Regularized Baselines — Prevents deep negative R2
+    # ------------------------------------------------------------------ #
+    from sklearn.linear_model import Ridge, ElasticNet
+    ridge = Ridge(alpha=100.0, random_state=random_seed)
+    enet  = ElasticNet(alpha=0.5, l1_ratio=0.5, random_state=random_seed)
+
     return {
-        "LightGBM":    lgbm,
-        "XGBoost":     xgb,
+        "LightGBM":     lgbm,
+        "XGBoost":      xgb,
         "RandomForest": rf,
+        "PLSRegression": pls,
+        "Ridge":        ridge,
+        "ElasticNet":   enet,
     }
 
 
@@ -145,13 +162,19 @@ def get_feature_importances(model, feature_names: list[str]) -> list[tuple[str, 
     """
     Extract feature importances from a fitted model.
     Returns sorted list of (feature_name, importance) descending.
-    Works for LightGBM, XGBoost, and RandomForest (sklearn & cuML).
+    Works for LightGBM, XGBoost, RandomForest, and PLSRegression.
     """
     if hasattr(model, "feature_importances_"):
         importances = model.feature_importances_
+    elif hasattr(model, "coef_"):
+        # For PLSRegression, use absolute coefficients
+        coef = model.coef_
+        if coef.ndim > 1:
+            coef = coef.ravel()
+        importances = np.abs(coef)
     else:
         raise AttributeError(
-            f"Model {type(model).__name__} does not expose feature_importances_."
+            f"Model {type(model).__name__} does not expose feature_importances_ or coef_."
         )
     paired = list(zip(feature_names, importances))
     paired.sort(key=lambda x: x[1], reverse=True)
